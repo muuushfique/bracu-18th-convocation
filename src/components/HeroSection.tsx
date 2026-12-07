@@ -78,8 +78,13 @@ export default function HeroSection() {
           loop
           playsInline
           preload="auto"
+          poster="https://res.cloudinary.com/qkr7tieb/video/upload/so_0,f_jpg,q_auto,w_1400/v1796662361/convocation/mushfique/nzyptektj9kgrdyper5f.jpg"
           className="h-full w-full object-cover will-change-transform"
         >
+          <source
+            src="https://res.cloudinary.com/qkr7tieb/video/upload/q_auto,f_auto/v1796662361/convocation/mushfique/nzyptektj9kgrdyper5f.mp4"
+            type="video/mp4"
+          />
           <source src="/videos/bracu-hero.mp4" type="video/mp4" />
         </motion.video>
 

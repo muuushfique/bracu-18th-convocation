@@ -20,7 +20,11 @@ import {
   type PersonProfile,
 } from "@/lib/people";
 import { extractAdaptivePalette } from "@/lib/color-engine";
-import { deleteLocalMedia, listLocalMedia } from "@/lib/local-store";
+import {
+  deleteLocalMedia,
+  listLocalMedia,
+  updateLocalMedia,
+} from "@/lib/local-store";
 import Navbar from "./Navbar";
 import Magnetic from "./Magnetic";
 import UploadModal from "./UploadModal";
@@ -163,6 +167,77 @@ export default function PersonGalleryClient({
     if (lead) {
       void adaptFromImage(lead.thumbnailUrl || lead.url, true);
     }
+  };
+
+  const handleUpdate = async (
+    target: MediaItem,
+    updates: { caption?: string; moment?: string; passcode?: string }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (target.source === "curated") {
+      return { ok: false, error: "Opening plate cannot be edited." };
+    }
+
+    if (target.source === "local") {
+      await updateLocalMedia(target.id, {
+        caption: updates.caption,
+        moment: updates.moment,
+      });
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === target.id
+            ? { ...i, caption: updates.caption, moment: updates.moment }
+            : i
+        )
+      );
+      return { ok: true };
+    }
+
+    if (target.source === "cloudinary" && target.publicId) {
+      const res = await fetch("/api/media", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publicId: target.publicId,
+          resourceType: target.resourceType,
+          personSlug: person.slug,
+          caption: updates.caption || "",
+          moment: updates.moment || "Ceremony",
+          passcode: updates.passcode || "",
+        }),
+      });
+
+      const json = (await res.json()) as {
+        ok?: boolean;
+        caption?: string;
+        moment?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        if (res.status === 401 && typeof window !== "undefined") {
+          sessionStorage.removeItem("convocation_passcode");
+        }
+        return {
+          ok: false,
+          error: json.error || "Failed to update frame details.",
+        };
+      }
+
+      if (updates.passcode && typeof window !== "undefined") {
+        sessionStorage.setItem("convocation_passcode", updates.passcode);
+      }
+
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === target.id
+            ? { ...i, caption: json.caption, moment: json.moment }
+            : i
+        )
+      );
+      return { ok: true };
+    }
+
+    return { ok: false, error: "Unsupported item." };
   };
 
   const handleDelete = async (target: MediaItem) => {
@@ -395,14 +470,14 @@ export default function PersonGalleryClient({
               );
             })}
 
-            {availableMoments.length > 2 && (
+            {availableMoments.length > 1 && (
               <span
                 style={{ backgroundColor: activePalette.hairline }}
                 className="mx-1 h-4 w-[1px]"
               />
             )}
 
-            {availableMoments.length > 2 &&
+            {availableMoments.length > 1 &&
               availableMoments.map((m) => {
                 const active = momentFilter === m;
                 return (
@@ -700,9 +775,11 @@ export default function PersonGalleryClient({
         items={filteredItems}
         activeIndex={lightboxIndex}
         palette={activePalette}
+        passcodeRequired={passcodeRequired}
         onClose={() => setLightboxIndex(null)}
         onNavigate={(i) => setLightboxIndex(i)}
         onDelete={handleDelete}
+        onUpdate={handleUpdate}
       />
     </div>
   );

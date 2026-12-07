@@ -120,6 +120,34 @@ export async function listLocalMedia(
   }
 }
 
+export async function updateLocalMedia(
+  id: string,
+  updates: { caption?: string; moment?: string }
+): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredRecord | undefined;
+        if (existing) {
+          store.put({
+            ...existing,
+            caption: updates.caption,
+            moment: updates.moment,
+          });
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 export async function deleteLocalMedia(id: string): Promise<void> {
   try {
     const db = await openDb();

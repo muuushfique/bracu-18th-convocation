@@ -136,6 +136,75 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  if (!isCloudinaryConfigured()) {
+    return NextResponse.json(
+      { error: "Cloudinary is not configured." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const body = (await request.json()) as {
+      publicId?: string;
+      resourceType?: "image" | "video";
+      personSlug?: string;
+      caption?: string;
+      moment?: string;
+      passcode?: string;
+    };
+
+    const targetSlug =
+      body.personSlug && isPersonSlug(body.personSlug)
+        ? body.personSlug
+        : "mushfique";
+
+    if (!verifyPasscodeForPerson(targetSlug, body.passcode)) {
+      return NextResponse.json(
+        { error: "Incorrect passcode for this chapter." },
+        { status: 401 }
+      );
+    }
+
+    if (!body.publicId) {
+      return NextResponse.json(
+        { error: "Missing publicId." },
+        { status: 400 }
+      );
+    }
+
+    const safeCaption = (body.caption || "").replace(/[|=]/g, " ").trim();
+    const safeMoment =
+      (body.moment || "Ceremony").replace(/[|=]/g, " ").trim() || "Ceremony";
+
+    const contextParts = [
+      `person=${targetSlug}`,
+      `moment=${safeMoment}`,
+      `caption=${safeCaption}`,
+    ];
+    const context = contextParts.join("|");
+
+    const cloudinary = getCloudinaryClient();
+    await cloudinary.uploader.explicit(body.publicId, {
+      type: "upload",
+      resource_type: body.resourceType === "video" ? "video" : "image",
+      context,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      caption: safeCaption || undefined,
+      moment: safeMoment,
+    });
+  } catch (error) {
+    console.error("Cloudinary update error:", error);
+    return NextResponse.json(
+      { error: "Failed to update frame details." },
+      { status: 500 }
+    );
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   if (!isCloudinaryConfigured()) {
     return NextResponse.json(
