@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1500" width="1200" height="1500">
+  <defs>
+    <linearGradient id="linen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2E4DC"/>
+      <stop offset="52%" stop-color="#E5C9BE"/>
+      <stop offset="100%" stop-color="#C99A8D"/>
+    </linearGradient>
+    <radialGradient id="sunlight" cx="28%" cy="22%" r="68%">
+      <stop offset="0%" stop-color="#FFF7F0" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#F2D7CA" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#9A534B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8C3F3B"/>
+      <stop offset="55%" stop-color="#6F2D2A"/>
+      <stop offset="100%" stop-color="#4F1E1C"/>
+    </linearGradient>
+    <linearGradient id="archShadow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5E332E" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#5E332E" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.065"/>
+      </feComponentTransfer>
+    </filter>
+    <filter id="softBlur">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+  </defs>
+
+  <!-- Warm ivory & terracotta linen backdrop -->
+  <rect width="1200" height="1500" fill="url(#linen)"/>
+  <rect width="1200" height="1500" fill="url(#sunlight)"/>
+
+  <!-- Architectural sunlit window shadow -->
+  <path d="M 0 0 L 580 0 L 1200 840 L 1200 1500 L 680 1500 L 0 580 Z" fill="url(#archShadow)" filter="url(#softBlur)"/>
+
+  <!-- Soft terracotta light orb -->
+  <circle cx="840" cy="460" r="290" fill="#B5685E" opacity="0.22" filter="url(#softBlur)"/>
+  <circle cx="340" cy="1080" r="240" fill="#D9A38F" opacity="0.34" filter="url(#softBlur)"/>
+
+  <!-- Fine-art editorial arch & silk composition -->
+  <path d="M 270 1240 L 270 590 C 270 390 420 260 600 260 C 780 260 930 390 930 590 L 930 1240 Z"
+        fill="#F8EFEA" opacity="0.62" stroke="#8C4A43" stroke-opacity="0.18" stroke-width="2"/>
+
+  <!-- Silk ribbon swoop -->
+  <path d="M 220 920 C 430 780, 740 1010, 990 820" fill="none" stroke="url(#ribbon)" stroke-width="34" stroke-linecap="round" opacity="0.88"/>
+  <path d="M 260 960 C 480 840, 760 1050, 960 885" fill="none" stroke="#B66B62" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- Minimal marigold & jasmine tonal accents -->
+  <circle cx="600" cy="640" r="96" fill="#C9785D" opacity="0.72"/>
+  <circle cx="600" cy="640" r="56" fill="#E39B6F" opacity="0.82"/>
+  <circle cx="600" cy="640" r="24" fill="#F8E7D6" opacity="0.9"/>
+
+  <circle cx="485" cy="735" r="24" fill="#FAF4EE" opacity="0.92"/>
+  <circle cx="718" cy="560" r="18" fill="#FAF4EE" opacity="0.85"/>
+  <circle cx="685" cy="760" r="14" fill="#D98B6C" opacity="0.78"/>
+
+  <!-- Subtle 35mm film grain -->
+  <rect width="1200" height="1500" filter="url(#grain)"/>
+</svg>
