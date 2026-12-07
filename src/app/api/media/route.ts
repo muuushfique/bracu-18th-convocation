@@ -3,7 +3,7 @@ import {
   getCloudinaryClient,
   isCloudinaryConfigured,
   isPasscodeRequired,
-  verifyPasscode,
+  verifyPasscodeForPerson,
 } from "@/lib/cloudinary";
 import { isPersonSlug, type MediaItem, type PersonSlug } from "@/lib/people";
 
@@ -148,12 +148,18 @@ export async function DELETE(request: NextRequest) {
     const body = (await request.json()) as {
       publicId?: string;
       resourceType?: "image" | "video";
+      personSlug?: string;
       passcode?: string;
     };
 
-    if (!verifyPasscode(body.passcode)) {
+    const targetSlug =
+      body.personSlug && isPersonSlug(body.personSlug)
+        ? body.personSlug
+        : "mushfique";
+
+    if (!verifyPasscodeForPerson(targetSlug, body.passcode)) {
       return NextResponse.json(
-        { error: "Invalid archive passcode." },
+        { error: "Incorrect passcode for this chapter." },
         { status: 401 }
       );
     }

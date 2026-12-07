@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getCloudinaryClient,
   isCloudinaryConfigured,
-  verifyPasscode,
+  verifyPasscodeForPerson,
 } from "@/lib/cloudinary";
 import { isPersonSlug } from "@/lib/people";
 
@@ -22,17 +22,17 @@ export async function POST(request: NextRequest) {
       passcode?: string;
     };
 
-    if (!verifyPasscode(body.passcode)) {
-      return NextResponse.json(
-        { error: "Incorrect archive passcode." },
-        { status: 401 }
-      );
-    }
-
     if (!body.personSlug || !isPersonSlug(body.personSlug)) {
       return NextResponse.json(
         { error: "Invalid person route." },
         { status: 400 }
+      );
+    }
+
+    if (!verifyPasscodeForPerson(body.personSlug, body.passcode)) {
+      return NextResponse.json(
+        { error: "Incorrect passcode for this chapter." },
+        { status: 401 }
       );
     }
 

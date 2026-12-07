@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Lock,
+  Mail,
 } from "lucide-react";
 import {
   MOMENTS,
@@ -53,9 +54,53 @@ export default function UploadModal({
   const [dragging, setDragging] = useState(false);
   const [caption, setCaption] = useState("");
   const [moment, setMoment] = useState<string>(MOMENTS[0]);
-  const [passcode, setPasscode] = useState("");
+  const [passcode, setPasscode] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return sessionStorage.getItem("convocation_passcode") || "";
+  });
   const [submitting, setSubmitting] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryNotice, setRecoveryNotice] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
+
+  const handleRecoverPasscode = async () => {
+    if (recovering) return;
+    setRecovering(true);
+    setRecoveryNotice(null);
+    try {
+      const res = await fetch("/api/passcode/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ personSlug: person.slug }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && json.ok) {
+        setRecoveryNotice({
+          type: "ok",
+          text: json.message || "Passcode reminder emailed to muuushfique@gmail.com.",
+        });
+      } else {
+        setRecoveryNotice({
+          type: "error",
+          text: json.error || "Could not send recovery email.",
+        });
+      }
+    } catch {
+      setRecoveryNotice({
+        type: "error",
+        text: "Network error while requesting passcode reminder.",
+      });
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const addFiles = (fileList: FileList | null) => {
     if (!fileList) return;
@@ -210,6 +255,10 @@ export default function UploadModal({
           const signJson = await signRes.json();
           if (!signRes.ok) {
             throw new Error(signJson.error || "Could not authorize upload");
+          }
+
+          if (passcode.trim() && typeof window !== "undefined") {
+            sessionStorage.setItem("convocation_passcode", passcode.trim());
           }
 
           const uploaded = await uploadToCloudinary(item, signJson);
@@ -503,23 +552,46 @@ export default function UploadModal({
             </div>
 
             {passcodeRequired && cloudinaryConfigured && (
-              <div className="mt-4">
-                <label
-                  htmlFor="archive-passcode"
-                  style={{ color: palette.muted }}
-                  className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.2em] uppercase mb-2"
-                >
-                  <Lock className="h-3 w-3" /> Archive Passcode
-                </label>
+              <div className="mt-5">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label
+                    htmlFor="archive-passcode"
+                    style={{ color: palette.muted }}
+                    className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.2em] uppercase"
+                  >
+                    <Lock className="h-3 w-3" /> {person.name}&apos;s Passcode
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleRecoverPasscode}
+                    disabled={recovering}
+                    style={{ color: palette.accent }}
+                    className="inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.12em] uppercase hover:underline underline-offset-4 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Mail className="h-3 w-3" />
+                    {recovering ? "Sending..." : "Forgot passcode?"}
+                  </button>
+                </div>
                 <input
                   id="archive-passcode"
                   type="password"
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
-                  placeholder="Enter friends upload passcode"
+                  placeholder={`Enter ${person.name}'s passcode`}
                   style={{ borderColor: palette.hairline }}
                   className="w-full rounded-lg border bg-transparent px-3.5 py-2 text-sm focus:outline-none focus:border-black/40"
                 />
+                {recoveryNotice && (
+                  <p
+                    className={`mt-2 text-xs rounded-lg px-3 py-2 border ${
+                      recoveryNotice.type === "ok"
+                        ? "text-emerald-800 bg-emerald-50 border-emerald-200"
+                        : "text-amber-900 bg-amber-50 border-amber-200"
+                    }`}
+                  >
+                    {recoveryNotice.text}
+                  </p>
+                )}
               </div>
             )}
 

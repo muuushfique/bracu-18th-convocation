@@ -171,15 +171,38 @@ export default function PersonGalleryClient({
     if (target.source === "local") {
       await deleteLocalMedia(target.id);
     } else if (target.source === "cloudinary" && target.publicId) {
+      let code =
+        typeof window !== "undefined"
+          ? sessionStorage.getItem("convocation_passcode") || ""
+          : "";
+      if (passcodeRequired && !code) {
+        const entered = window.prompt(
+          `Enter ${person.name}'s passcode to delete this frame:`
+        );
+        if (!entered) return;
+        code = entered.trim();
+      }
+
       const res = await fetch("/api/media", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           publicId: target.publicId,
           resourceType: target.resourceType,
+          personSlug: person.slug,
+          passcode: code,
         }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (res.status === 401 && typeof window !== "undefined") {
+          sessionStorage.removeItem("convocation_passcode");
+          window.alert("Incorrect passcode for this chapter.");
+        }
+        return;
+      }
+      if (code && typeof window !== "undefined") {
+        sessionStorage.setItem("convocation_passcode", code);
+      }
     }
 
     setLightboxIndex(null);
