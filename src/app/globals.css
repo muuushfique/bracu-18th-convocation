@@ -25,6 +25,7 @@ html {
   background-color: var(--canvas);
   color: var(--ink);
   scroll-behavior: auto;
+  overflow-x: clip;
 }
 
 body {

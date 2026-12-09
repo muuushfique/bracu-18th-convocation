@@ -11,12 +11,19 @@ import {
   Pencil,
   Check,
   Lock,
+  Sparkles,
+  Unlock,
 } from "lucide-react";
 import { MOMENTS, type AdaptivePalette, type MediaItem } from "@/lib/people";
+import {
+  clearSavedPasscode,
+  getSavedPasscode,
+} from "@/lib/passcode-client";
 
 interface LightboxProps {
   items: MediaItem[];
   activeIndex: number | null;
+  personName?: string;
   palette: AdaptivePalette;
   passcodeRequired?: boolean;
   onClose: () => void;
@@ -25,12 +32,13 @@ interface LightboxProps {
   onUpdate?: (
     item: MediaItem,
     updates: { caption?: string; moment?: string; passcode?: string }
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; unauthorized?: boolean }>;
 }
 
 export default function Lightbox({
   items,
   activeIndex,
+  personName,
   palette,
   passcodeRequired = false,
   onClose,
@@ -45,18 +53,18 @@ export default function Lightbox({
   const [draftCaption, setDraftCaption] = useState("");
   const [draftMoment, setDraftMoment] = useState("");
   const [draftPasscode, setDraftPasscode] = useState("");
+  const [showPasscodeInput, setShowPasscodeInput] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
   const openEditor = () => {
     if (!item) return;
+    const saved = getSavedPasscode();
     setDraftCaption(item.caption || "");
     setDraftMoment(item.moment || "Ceremony");
-    setDraftPasscode(
-      typeof window !== "undefined"
-        ? sessionStorage.getItem("convocation_passcode") || ""
-        : ""
-    );
+    setDraftPasscode(saved);
+    setShowPasscodeInput(passcodeRequired && item.source === "cloudinary" && !saved);
     setEditError(null);
     setEditing(true);
   };
@@ -65,13 +73,14 @@ export default function Lightbox({
     setEditing(false);
     setEditError(null);
     setSaving(false);
+    setGeneratingAi(false);
   };
 
-  // Reset edit mode whenever user navigates to a different frame or closes lightbox
   useEffect(() => {
     setEditing(false);
     setEditError(null);
     setSaving(false);
+    setGeneratingAi(false);
   }, [activeIndex]);
 
   useEffect(() => {
@@ -108,21 +117,70 @@ export default function Lightbox({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeIndex, items.length, onClose, onNavigate, editing]);
 
+  const handleGenerateAiCaption = async () => {
+    if (!item || generatingAi) return;
+    const targetUrl = item.thumbnailUrl || item.url;
+    if (!targetUrl) return;
+
+    setGeneratingAi(true);
+    setEditError(null);
+
+    try {
+      const res = await fetch("/api/ai/caption", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageUrl: targetUrl,
+          personName,
+          isVideo: item.resourceType === "video",
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        caption?: string;
+        moment?: string;
+        error?: string;
+      };
+      if (res.ok && json.ok && json.caption) {
+        setDraftCaption(json.caption);
+        if (json.moment) setDraftMoment(json.moment);
+      } else {
+        setEditError(json.error || "Could not generate AI caption.");
+      }
+    } catch {
+      setEditError("Network error while generating AI caption.");
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!item || !onUpdate || saving) return;
+    const codeToUse = (draftPasscode || getSavedPasscode()).trim();
+    if (passcodeRequired && item.source === "cloudinary" && !codeToUse) {
+      setShowPasscodeInput(true);
+      setEditError("Enter your passcode once to unlock editing on this device.");
+      return;
+    }
+
     setSaving(true);
     setEditError(null);
 
     const result = await onUpdate(item, {
       caption: draftCaption.trim() || undefined,
       moment: draftMoment.trim() || "Ceremony",
-      passcode: draftPasscode.trim(),
+      passcode: codeToUse,
     });
 
     setSaving(false);
     if (result.ok) {
+      setShowPasscodeInput(false);
       setEditing(false);
     } else {
+      if (result.unauthorized) {
+        setDraftPasscode("");
+        setShowPasscodeInput(true);
+      }
       setEditError(result.error || "Could not save changes.");
     }
   };
@@ -131,6 +189,7 @@ export default function Lightbox({
     <AnimatePresence>
       {item && activeIndex !== null && (
         <motion.div
+          data-lenis-prevent
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -238,7 +297,7 @@ export default function Lightbox({
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
               className={`max-w-[88vw] md:max-w-[78vw] flex items-center justify-center ${
-                editing ? "max-h-[54svh]" : "max-h-[76svh]"
+                editing ? "max-h-[52svh]" : "max-h-[76svh]"
               }`}
             >
               {item.resourceType === "video" ? (
@@ -248,7 +307,7 @@ export default function Lightbox({
                   autoPlay
                   playsInline
                   className={`${
-                    editing ? "max-h-[54svh]" : "max-h-[76svh]"
+                    editing ? "max-h-[52svh]" : "max-h-[76svh]"
                   } max-w-full rounded-[4px] shadow-2xl`}
                 />
               ) : (
@@ -257,7 +316,7 @@ export default function Lightbox({
                   src={item.url}
                   alt={item.caption || "Convocation frame"}
                   className={`${
-                    editing ? "max-h-[54svh]" : "max-h-[76svh]"
+                    editing ? "max-h-[52svh]" : "max-h-[76svh]"
                   } max-w-full object-contain rounded-[4px] shadow-2xl`}
                 />
               )}
@@ -275,7 +334,7 @@ export default function Lightbox({
             )}
           </div>
 
-          {/* Bottom bar: either inline Caption/Tag Editor OR static metadata */}
+          {/* Bottom bar: inline AI + Caption/Tag Editor OR static metadata */}
           <div
             onClick={(e) => e.stopPropagation()}
             className="relative z-10 border-t border-white/10 pt-4"
@@ -284,18 +343,29 @@ export default function Lightbox({
               <div className="mx-auto max-w-3xl space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label
-                      htmlFor="edit-caption-input"
-                      className="block font-mono text-[10px] tracking-[0.2em] uppercase text-[#F6F4EF]/55 mb-1.5"
-                    >
-                      Caption
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="edit-caption-input"
+                        className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#F6F4EF]/55"
+                      >
+                        Caption
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleGenerateAiCaption}
+                        disabled={generatingAi}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 px-2.5 py-0.5 font-mono text-[10px] tracking-[0.14em] uppercase text-[#F6F4EF] transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        {generatingAi ? "Looking..." : "AI Caption"}
+                      </button>
+                    </div>
                     <input
                       id="edit-caption-input"
                       type="text"
                       value={draftCaption}
                       onChange={(e) => setDraftCaption(e.target.value)}
-                      placeholder="Add a caption for this frame..."
+                      placeholder="Add a caption or click AI Caption..."
                       className="w-full rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-sm text-[#F6F4EF] placeholder:text-white/35 focus:outline-none focus:border-white/40"
                     />
                   </div>
@@ -318,7 +388,7 @@ export default function Lightbox({
                   </div>
                 </div>
 
-                {/* Quick tag pills + optional passcode + Save/Cancel */}
+                {/* Quick tag pills + persistent unlock state + Save/Cancel */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {MOMENTS.map((m) => {
@@ -343,16 +413,32 @@ export default function Lightbox({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {passcodeRequired && item.source === "cloudinary" && (
-                      <div className="relative flex items-center">
-                        <Lock className="pointer-events-none absolute left-2.5 h-3 w-3 text-white/45" />
-                        <input
-                          type="password"
-                          value={draftPasscode}
-                          onChange={(e) => setDraftPasscode(e.target.value)}
-                          placeholder="Passcode"
-                          className="w-36 rounded-full border border-white/15 bg-white/[0.06] pl-7 pr-3 py-1.5 text-xs text-[#F6F4EF] placeholder:text-white/35 focus:outline-none focus:border-white/40"
-                        />
-                      </div>
+                      showPasscodeInput ? (
+                        <div className="relative flex items-center">
+                          <Lock className="pointer-events-none absolute left-2.5 h-3 w-3 text-white/45" />
+                          <input
+                            type="password"
+                            value={draftPasscode}
+                            onChange={(e) => setDraftPasscode(e.target.value)}
+                            placeholder="Passcode (saved once)"
+                            className="w-44 rounded-full border border-white/15 bg-white/[0.06] pl-7 pr-3 py-1.5 text-xs text-[#F6F4EF] placeholder:text-white/35 focus:outline-none focus:border-white/40"
+                          />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearSavedPasscode();
+                            setDraftPasscode("");
+                            setShowPasscodeInput(true);
+                          }}
+                          title="Passcode remembered on this device — click to switch"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-[0.14em] uppercase text-emerald-300/90 hover:border-white/35 cursor-pointer"
+                        >
+                          <Unlock className="h-3 w-3" />
+                          Unlocked
+                        </button>
+                      )
                     )}
 
                     <button

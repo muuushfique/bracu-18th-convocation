@@ -25,6 +25,11 @@ import {
   listLocalMedia,
   updateLocalMedia,
 } from "@/lib/local-store";
+import {
+  clearSavedPasscode,
+  getSavedPasscode,
+  savePasscode,
+} from "@/lib/passcode-client";
 import Navbar from "./Navbar";
 import Magnetic from "./Magnetic";
 import UploadModal from "./UploadModal";
@@ -172,7 +177,7 @@ export default function PersonGalleryClient({
   const handleUpdate = async (
     target: MediaItem,
     updates: { caption?: string; moment?: string; passcode?: string }
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; error?: string; unauthorized?: boolean }> => {
     if (target.source === "curated") {
       return { ok: false, error: "Opening plate cannot be edited." };
     }
@@ -193,6 +198,7 @@ export default function PersonGalleryClient({
     }
 
     if (target.source === "cloudinary" && target.publicId) {
+      const code = (updates.passcode || getSavedPasscode()).trim();
       const res = await fetch("/api/media", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -202,7 +208,7 @@ export default function PersonGalleryClient({
           personSlug: person.slug,
           caption: updates.caption || "",
           moment: updates.moment || "Ceremony",
-          passcode: updates.passcode || "",
+          passcode: code,
         }),
       });
 
@@ -214,17 +220,18 @@ export default function PersonGalleryClient({
       };
 
       if (!res.ok) {
-        if (res.status === 401 && typeof window !== "undefined") {
-          sessionStorage.removeItem("convocation_passcode");
+        if (res.status === 401) {
+          clearSavedPasscode();
         }
         return {
           ok: false,
+          unauthorized: res.status === 401,
           error: json.error || "Failed to update frame details.",
         };
       }
 
-      if (updates.passcode && typeof window !== "undefined") {
-        sessionStorage.setItem("convocation_passcode", updates.passcode);
+      if (code) {
+        savePasscode(code);
       }
 
       setItems((prev) =>
@@ -246,10 +253,7 @@ export default function PersonGalleryClient({
     if (target.source === "local") {
       await deleteLocalMedia(target.id);
     } else if (target.source === "cloudinary" && target.publicId) {
-      let code =
-        typeof window !== "undefined"
-          ? sessionStorage.getItem("convocation_passcode") || ""
-          : "";
+      let code = getSavedPasscode();
       if (passcodeRequired && !code) {
         const entered = window.prompt(
           `Enter ${person.name}'s passcode to delete this frame:`
@@ -269,14 +273,14 @@ export default function PersonGalleryClient({
         }),
       });
       if (!res.ok) {
-        if (res.status === 401 && typeof window !== "undefined") {
-          sessionStorage.removeItem("convocation_passcode");
+        if (res.status === 401) {
+          clearSavedPasscode();
           window.alert("Incorrect passcode for this chapter.");
         }
         return;
       }
-      if (code && typeof window !== "undefined") {
-        sessionStorage.setItem("convocation_passcode", code);
+      if (code) {
+        savePasscode(code);
       }
     }
 
@@ -300,7 +304,7 @@ export default function PersonGalleryClient({
         backgroundColor: activePalette.canvas,
         color: activePalette.ink,
       }}
-      className="adaptive-canvas relative min-h-screen overflow-x-hidden"
+      className="adaptive-canvas relative min-h-screen overflow-x-clip"
     >
       {/* Photo-adaptive ambient top aura */}
       <div
@@ -774,6 +778,7 @@ export default function PersonGalleryClient({
       <Lightbox
         items={filteredItems}
         activeIndex={lightboxIndex}
+        personName={person.name}
         palette={activePalette}
         passcodeRequired={passcodeRequired}
         onClose={() => setLightboxIndex(null)}

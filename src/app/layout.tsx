@@ -44,9 +44,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorant.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${cormorant.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} antialiased`}
     >
-      <body className="min-h-full bg-[#F6F4EF] text-[#171614] font-sans selection:bg-[#171614] selection:text-[#F6F4EF] overflow-x-hidden">
+      <body className="min-h-screen bg-[#F6F4EF] text-[#171614] font-sans selection:bg-[#171614] selection:text-[#F6F4EF] overflow-x-clip">
         <SmoothScroll>
           <CustomCursor />
           {children}

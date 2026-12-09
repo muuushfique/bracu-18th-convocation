@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Lock,
+  Unlock,
   Mail,
+  Sparkles,
 } from "lucide-react";
 import {
   MOMENTS,
@@ -19,6 +21,11 @@ import {
   type PersonProfile,
 } from "@/lib/people";
 import { readMediaDimensions, saveLocalMedia } from "@/lib/local-store";
+import {
+  clearSavedPasscode,
+  getSavedPasscode,
+  savePasscode,
+} from "@/lib/passcode-client";
 
 interface UploadModalProps {
   open: boolean;
@@ -54,17 +61,84 @@ export default function UploadModal({
   const [dragging, setDragging] = useState(false);
   const [caption, setCaption] = useState("");
   const [moment, setMoment] = useState<string>(MOMENTS[0]);
-  const [passcode, setPasscode] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return sessionStorage.getItem("convocation_passcode") || "";
-  });
+  const [passcode, setPasscode] = useState(() => getSavedPasscode());
+  const [showPasscodeInput, setShowPasscodeInput] = useState(
+    () => !getSavedPasscode()
+  );
   const [submitting, setSubmitting] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [recoveryNotice, setRecoveryNotice] = useState<{
     type: "ok" | "error";
     text: string;
   } | null>(null);
+
+  const fileToCompressedBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 840;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          reject(new Error("Canvas unavailable"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        URL.revokeObjectURL(url);
+        resolve(dataUrl.split(",")[1] || "");
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not read image"));
+      };
+      img.src = url;
+    });
+  };
+
+  const handleGenerateAiCaption = async () => {
+    const firstImage = queue.find((q) => !q.isVideo);
+    if (!firstImage || generatingAi) return;
+    setGeneratingAi(true);
+    setGlobalError(null);
+    try {
+      const base64 = await fileToCompressedBase64(firstImage.file);
+      const res = await fetch("/api/ai/caption", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: base64,
+          mimeType: "image/jpeg",
+          personName: person.name,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        caption?: string;
+        moment?: string;
+        error?: string;
+      };
+      if (res.ok && json.ok && json.caption) {
+        setCaption(json.caption);
+        if (json.moment) setMoment(json.moment);
+      } else {
+        setGlobalError(json.error || "Could not generate AI caption.");
+      }
+    } catch {
+      setGlobalError("Could not analyze this photo right now.");
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
 
   const handleRecoverPasscode = async () => {
     if (recovering) return;
@@ -241,6 +315,7 @@ export default function UploadModal({
 
       try {
         if (cloudinaryConfigured) {
+          const activeCode = (passcode || getSavedPasscode()).trim();
           const signRes = await fetch("/api/cloudinary/sign", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -248,17 +323,23 @@ export default function UploadModal({
               personSlug: person.slug,
               caption: caption.trim(),
               moment,
-              passcode,
+              passcode: activeCode,
             }),
           });
 
           const signJson = await signRes.json();
           if (!signRes.ok) {
+            if (signRes.status === 401) {
+              clearSavedPasscode();
+              setPasscode("");
+              setShowPasscodeInput(true);
+            }
             throw new Error(signJson.error || "Could not authorize upload");
           }
 
-          if (passcode.trim() && typeof window !== "undefined") {
-            sessionStorage.setItem("convocation_passcode", passcode.trim());
+          if (activeCode) {
+            savePasscode(activeCode);
+            setShowPasscodeInput(false);
           }
 
           const uploaded = await uploadToCloudinary(item, signJson);
@@ -307,6 +388,7 @@ export default function UploadModal({
     <AnimatePresence>
       {open && (
         <motion.div
+          data-lenis-prevent
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -532,13 +614,30 @@ export default function UploadModal({
               </div>
 
               <div>
-                <label
-                  htmlFor="upload-caption"
-                  style={{ color: palette.muted }}
-                  className="block font-mono text-[10px] tracking-[0.2em] uppercase mb-2"
-                >
-                  Caption (Optional)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label
+                    htmlFor="upload-caption"
+                    style={{ color: palette.muted }}
+                    className="block font-mono text-[10px] tracking-[0.2em] uppercase"
+                  >
+                    Caption (Optional)
+                  </label>
+                  {queue.some((q) => !q.isVideo) && (
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiCaption}
+                      disabled={generatingAi}
+                      style={{
+                        backgroundColor: palette.accentSoft,
+                        color: palette.accent,
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] tracking-[0.14em] uppercase transition-opacity disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      {generatingAi ? "Looking..." : "AI Caption"}
+                    </button>
+                  )}
+                </div>
                 <input
                   id="upload-caption"
                   type="text"
@@ -553,34 +652,65 @@ export default function UploadModal({
 
             {passcodeRequired && cloudinaryConfigured && (
               <div className="mt-5">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <label
-                    htmlFor="archive-passcode"
-                    style={{ color: palette.muted }}
-                    className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.2em] uppercase"
+                {showPasscodeInput ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <label
+                        htmlFor="archive-passcode"
+                        style={{ color: palette.muted }}
+                        className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.2em] uppercase"
+                      >
+                        <Lock className="h-3 w-3" /> {person.name}&apos;s Passcode
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRecoverPasscode}
+                        disabled={recovering}
+                        style={{ color: palette.accent }}
+                        className="inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.12em] uppercase hover:underline underline-offset-4 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Mail className="h-3 w-3" />
+                        {recovering ? "Sending..." : "Forgot passcode?"}
+                      </button>
+                    </div>
+                    <input
+                      id="archive-passcode"
+                      type="password"
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      placeholder={`Enter ${person.name}'s passcode (remembered on this device)`}
+                      style={{ borderColor: palette.hairline }}
+                      className="w-full rounded-lg border bg-transparent px-3.5 py-2 text-sm focus:outline-none focus:border-black/40"
+                    />
+                  </>
+                ) : (
+                  <div
+                    style={{ borderColor: palette.hairline }}
+                    className="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs"
                   >
-                    <Lock className="h-3 w-3" /> {person.name}&apos;s Passcode
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleRecoverPasscode}
-                    disabled={recovering}
-                    style={{ color: palette.accent }}
-                    className="inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.12em] uppercase hover:underline underline-offset-4 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Mail className="h-3 w-3" />
-                    {recovering ? "Sending..." : "Forgot passcode?"}
-                  </button>
-                </div>
-                <input
-                  id="archive-passcode"
-                  type="password"
-                  value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  placeholder={`Enter ${person.name}'s passcode`}
-                  style={{ borderColor: palette.hairline }}
-                  className="w-full rounded-lg border bg-transparent px-3.5 py-2 text-sm focus:outline-none focus:border-black/40"
-                />
+                    <span className="inline-flex items-center gap-2">
+                      <Unlock
+                        style={{ color: palette.accent }}
+                        className="h-3.5 w-3.5"
+                      />
+                      <span>
+                        Passcode remembered on this device
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearSavedPasscode();
+                        setPasscode("");
+                        setShowPasscodeInput(true);
+                      }}
+                      style={{ color: palette.muted }}
+                      className="font-mono text-[10px] tracking-[0.16em] uppercase hover:underline cursor-pointer"
+                    >
+                      Switch / Lock
+                    </button>
+                  </div>
+                )}
                 {recoveryNotice && (
                   <p
                     className={`mt-2 text-xs rounded-lg px-3 py-2 border ${
